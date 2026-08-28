@@ -8,9 +8,9 @@ The assistant can inspect resources, alarms, metrics, and events.
 
 It can also create incidents when a serious issue is found.
 
-##Normal Environment
+## Normal Environment
 ![Normal environment](normal.jpg)
-##Incident creation in failure environment
+## Incident creation in failure environment
 ![Incident creation](incidencecreation.JPG)
 
 ## Features
