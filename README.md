@@ -65,6 +65,7 @@ Tool calls
 Python functions
   ↓
 SQLite database
+```
 
 The model decides which tools to use.
 

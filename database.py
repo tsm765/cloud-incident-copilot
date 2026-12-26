@@ -1,7 +1,9 @@
+import os
 import sqlite3
 from datetime import datetime
 
 DB = "data/cloudops.db"
+os.makedirs("data", exist_ok=True)
 
 from contextlib import contextmanager
 
