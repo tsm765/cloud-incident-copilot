@@ -1,10 +1,15 @@
+import sys
 from typing import Literal
+from uuid import uuid4
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field
 
+from database import create_incident
 from state import InvestigationState
 from sub_agents import MODEL, alarms_events_agent, health_metrics_agent
 
@@ -33,6 +38,9 @@ Always write a conclusion with:
 - Probable cause: what best explains the evidence, or "unknown" if nothing does
 - Next steps: what to check or do
 
+Propose an incident only if there is a significant problem.
+A human decides whether it is created.
+
 Keep it short.
 """
 
@@ -41,6 +49,12 @@ class Decision(BaseModel):
     follow_up_agent: Literal["none", "health_metrics", "alarms_events"]
     follow_up_question: str = Field(description="Empty if no follow-up is needed")
     conclusion: str
+    propose_incident: bool
+    incident_title: str = Field(description="Empty if no incident is proposed")
+    incident_severity: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    incident_resource_id: str = Field(
+        description="ID of the resource at the root of the problem, for example i-demo002"
+    )
 
 
 def supervisor(state):
@@ -63,6 +77,9 @@ def route(state):
     if wants_follow_up and state["follow_up_count"] < MAX_FOLLOW_UPS:
         return "follow_up"
 
+    if state["propose_incident"]:
+        return "approval"
+
     return END
 
 
@@ -79,39 +96,68 @@ def follow_up(state):
     }
 
 
+def approval(state):
+    answer = interrupt("Create this incident? (yes/no): ")
+
+    if answer.strip().lower() not in ("yes", "y"):
+        return {"incident_result": "Not approved. No incident was created."}
+
+    incident = create_incident(
+        state["incident_title"],
+        state["incident_severity"],
+        state["incident_resource_id"],
+        state["conclusion"],
+    )
+
+    return {"incident_result": f"Incident {incident['incident_id']} created."}
+
+
 builder = StateGraph(InvestigationState)
 
 builder.add_node("health_metrics", health_metrics_agent)
 builder.add_node("alarms_events", alarms_events_agent)
 builder.add_node("supervisor", supervisor)
 builder.add_node("follow_up", follow_up)
+builder.add_node("approval", approval)
 
 builder.add_edge(START, "health_metrics")
 builder.add_edge(START, "alarms_events")
 builder.add_edge(["health_metrics", "alarms_events"], "supervisor")
-builder.add_conditional_edges("supervisor", route, ["follow_up", END])
+builder.add_conditional_edges("supervisor", route, ["follow_up", "approval", END])
 builder.add_edge("follow_up", "supervisor")
+builder.add_edge("approval", END)
 
-graph = builder.compile()
+graph = builder.compile(checkpointer=InMemorySaver())
 
 
 def investigate(question):
-    return graph.invoke({
-        "question": question,
-        "findings": [],
-        "follow_up_agent": "none",
-        "follow_up_question": "",
-        "follow_up_count": 0,
-        "conclusion": "",
-    })
+    config = {"configurable": {"thread_id": str(uuid4())}}
+
+    result = graph.invoke(
+        {"question": question, "findings": [], "follow_up_count": 0},
+        config,
+    )
+
+    return result, config
 
 
 if __name__ == "__main__":
     from scenarios import load_scenario
 
-    load_scenario("MISLEADING_DEPLOYMENT")
-    result = investigate("Investigate the current environment.")
+    load_scenario(sys.argv[1] if len(sys.argv) > 1 else "BAD_DEPLOYMENT")
+    result, config = investigate("Investigate the current environment.")
 
     print(f"\nFollow-ups used: {result['follow_up_count']}")
     print("\n=== CONCLUSION ===")
     print(result["conclusion"])
+
+    if "__interrupt__" in result:
+        print("\n=== PROPOSED INCIDENT ===")
+        print(f"{result['incident_severity']}: {result['incident_title']}")
+        print(f"Resource: {result['incident_resource_id']}\n")
+
+        answer = input(result["__interrupt__"][0].value)
+        result = graph.invoke(Command(resume=answer), config)
+        print(result["incident_result"])
+    else:
+        print("\nNo incident proposed.")
