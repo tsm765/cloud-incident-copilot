@@ -500,6 +500,86 @@ def seed_alb_5xx_scenario():
 
         conn.commit()
 
+def seed_misleading_deployment_scenario():
+
+    metrics = [
+        ("2026-08-27 21:40:00", "i-demo002", "CPUUtilization", 37, "Percent"),
+        ("2026-08-27 21:50:00", "i-demo002", "CPUUtilization", 38, "Percent"),
+        ("2026-08-27 22:00:00", "i-demo002", "CPUUtilization", 39, "Percent"),
+        ("2026-08-27 22:05:00", "i-demo002", "CPUUtilization", 38, "Percent"),
+
+        ("2026-08-27 21:30:00", "i-demo003", "MemoryUtilization", 52, "Percent"),
+        ("2026-08-27 21:40:00", "i-demo003", "MemoryUtilization", 68, "Percent"),
+        ("2026-08-27 21:50:00", "i-demo003", "MemoryUtilization", 83, "Percent"),
+        ("2026-08-27 22:00:00", "i-demo003", "MemoryUtilization", 97, "Percent"),
+        ("2026-08-27 22:05:00", "i-demo003", "MemoryUtilization", 99, "Percent"),
+
+        ("2026-08-27 21:50:00", "alb-demo001", "HTTPCode_Target_5XX_Count", 1, "Count"),
+        ("2026-08-27 22:00:00", "alb-demo001", "HTTPCode_Target_5XX_Count", 58, "Count"),
+        ("2026-08-27 22:05:00", "alb-demo001", "HTTPCode_Target_5XX_Count", 91, "Count"),
+
+        ("2026-08-27 21:50:00", "tg-demo001", "HealthyHostCount", 3, "Count"),
+        ("2026-08-27 22:00:00", "tg-demo001", "HealthyHostCount", 2, "Count"),
+        ("2026-08-27 22:05:00", "tg-demo001", "HealthyHostCount", 2, "Count")
+    ]
+
+    alarms = [
+        ("High5XXErrors", "alb-demo001", "HTTPCode_Target_5XX_Count", 50, ">", "ALARM", "2026-08-27 22:00:00"),
+        ("LowHealthyHostCount", "tg-demo001", "HealthyHostCount", 3, "<", "ALARM", "2026-08-27 22:00:00")
+    ]
+
+    events = [
+        ("2026-08-27 21:50:00", "i-demo002", "deployment",
+         "Application version 2.4 deployed to web-02"),
+
+        ("2026-08-27 21:58:00", "tg-demo001", "target_health",
+         "One target marked unhealthy in prod-web-tg"),
+
+        ("2026-08-27 22:00:00", "alb-demo001", "error_spike",
+         "Sudden increase in HTTP 5XX responses detected")
+    ]
+
+    with get_connection() as conn:
+
+        conn.executemany("""
+            INSERT INTO metrics
+            (timestamp, resource_id, metric_name, value, unit)
+            VALUES (?, ?, ?, ?, ?)
+        """, metrics)
+
+        conn.executemany("""
+            INSERT INTO alarms (
+                alarm_name,
+                resource_id,
+                metric_name,
+                threshold,
+                comparison_operator,
+                state,
+                updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, alarms)
+
+        conn.executemany("""
+            INSERT INTO events
+            (timestamp, resource_id, event_type, message)
+            VALUES (?, ?, ?, ?)
+        """, events)
+
+        conn.execute("""
+            UPDATE resources
+            SET health = 'unhealthy'
+            WHERE resource_id = 'i-demo003'
+        """)
+
+        conn.execute("""
+            UPDATE resources
+            SET health = 'degraded'
+            WHERE resource_id IN ('alb-demo001', 'tg-demo001')
+        """)
+
+        conn.commit()
+
 def load_scenario(scenario_name):
 
     create_database()
@@ -521,6 +601,9 @@ def load_scenario(scenario_name):
 
     elif scenario_name == "ALB_5XX_SPIKE":
         seed_alb_5xx_scenario()
+
+    elif scenario_name == "MISLEADING_DEPLOYMENT":
+        seed_misleading_deployment_scenario()
 
     else:
         raise ValueError(

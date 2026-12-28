@@ -109,7 +109,7 @@ def investigate(question):
 if __name__ == "__main__":
     from scenarios import load_scenario
 
-    load_scenario("BAD_DEPLOYMENT")
+    load_scenario("MISLEADING_DEPLOYMENT")
     result = investigate("Investigate the current environment.")
 
     print(f"\nFollow-ups used: {result['follow_up_count']}")
