@@ -35,7 +35,9 @@ If the evidence already agrees, choose "none".
 
 Always write a conclusion with:
 - Observed evidence: the key facts, with timestamps
-- Probable cause: what best explains the evidence, or "unknown" if nothing does
+- Cause: what the evidence shows. If it does not show why the problem started,
+  write "not confirmed", then give one or two likely causes, marked as
+  possibilities, each with the check that would confirm it
 - Next steps: what to check or do
 
 Propose an incident only if there is a significant problem.
